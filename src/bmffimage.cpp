@@ -66,6 +66,7 @@ enum TAG {
   brob = 0x62726f62U,  //!< "brob" Used by JXL (brotli box) */
   thmb = 0x54484d42U,  //!< "THMB" Canon thumbnail */
   prvw = 0x50525657U,  //!< "PRVW" Canon preview image */
+  irot = 0x69726f74U,  //!< "irot" Image rotation */
 };
 
 // *****************************************************************************
@@ -380,6 +381,13 @@ uint64_t BmffImage::boxHandler(std::ostream& out /* = std::cout*/, Exiv2::PrintS
           }
           parseTiff(Internal::Tag::root, iloc.length_, iloc.start_);
         }
+        // Apply irot orientation if no EXIF Orientation was found
+        if (irotOrientation_ != 0) {
+          auto pos = exifData_.findKey(ExifKey("Exif.Image.Orientation"));
+          if (pos == exifData_.end()) {
+            exifData_["Exif.Image.Orientation"] = irotOrientation_;
+          }
+        }
         ilo = ilocs_.find(xmpID_);
         if (ilo != ilocs_.end()) {
           const Iloc& iloc = ilo->second;
@@ -460,6 +468,25 @@ uint64_t BmffImage::boxHandler(std::ostream& out /* = std::cout*/, Exiv2::PrintS
         pixelWidth_ = width;
         pixelHeight_ = height;
       }
+    } break;
+
+    // Image rotation - ISO/IEC 23008-12 (HEIF) irot transformative property
+    // Specifies rotation angle in 90-degree increments (anti-clockwise)
+    case TAG::irot: {
+      Internal::enforce(data.size() >= 1, Exiv2::ErrorCode::kerCorruptedMetadata);
+      // The angle is stored in the lower 2 bits of the first byte
+      uint8_t angle = data.read_uint8(0) & 0x03;
+      if (bTrace) {
+        out << stringFormat("angle = {} ({}°)", angle, angle * 90);
+      }
+      // Map irot angle to EXIF orientation:
+      // irot 0 (0°)   -> EXIF 1 (Horizontal)
+      // irot 1 (90° CCW = 270° CW)  -> EXIF 8 (Rotate 270 CW)
+      // irot 2 (180°) -> EXIF 3 (Rotate 180)
+      // irot 3 (270° CCW = 90° CW)  -> EXIF 6 (Rotate 90 CW)
+      static constexpr uint16_t irotToExifOrientation[] = {1, 8, 3, 6};
+      // Store for later; will be applied after EXIF parsing if no Orientation found
+      irotOrientation_ = irotToExifOrientation[angle];
     } break;
 
     // 12.1.5.2
@@ -712,6 +739,7 @@ void BmffImage::readMetadata() {
   unknownID_ = 0xffff;
   exifID_ = unknownID_;
   xmpID_ = unknownID_;
+  irotOrientation_ = 0;
 
   uint64_t address = 0;
   const auto file_end = io_->size();

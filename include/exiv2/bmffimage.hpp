@@ -138,6 +138,7 @@ class EXIV2API BmffImage : public Image {
   std::map<uint32_t, Iloc> ilocs_;
   bool bReadMetadata_{false};
   const size_t max_box_depth_;
+  uint16_t irotOrientation_{0};  //!< Orientation from irot box (0 = not set)
   //@}
 
   /*!
